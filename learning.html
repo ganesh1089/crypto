@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crypto Learning + AI</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <style>
+    body { background:#0f172a; color:#fff; }
+    .card { background:#1e293b; border:none; border-radius:10px; color:#fff; }
+    .progress { height:22px; }
+    .completed-badge { background:green; color:white; padding:4px 8px; border-radius:6px; font-size:0.8rem; }
+    #aiBox { position:fixed; right:20px; bottom:20px; width:320px; background:#1e293b; border-radius:12px; box-shadow:0 0 15px rgba(0,0,0,.4); }
+    #aiHeader { background:#0d6efd; color:#fff; padding:10px; border-radius:12px 12px 0 0; }
+    #chatArea { max-height:300px; overflow-y:auto; padding:10px; }
+    .msg { margin:8px 0; padding:8px 12px; border-radius:10px; }
+    .user-msg { background:#2563eb; text-align:right; }
+    .ai-msg { background:#334155; }
+  </style>
+</head>
+<body>
+  <!-- Navbar -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+    <div class="container-fluid">
+      <a class="navbar-brand fw-bold" href="#">💰 CryptoSim AI</a>
+      <ul class="navbar-nav ms-auto">
+        <li class="nav-item"><a class="nav-link" href="index1.html">Dashboard</a></li>
+        <li class="nav-item"><a class="nav-link active" href="learning.html">Learning</a></li>
+        <li class="nav-item"><a class="nav-link" href="insight.html">AI Insights</a></li>
+        <li class="nav-item"><a class="nav-link" href="trading.html">Trading</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <div class="container py-5">
+    <h2 class="fw-bold mb-4">🎓 Learning Center</h2>
+
+    <!-- Progress Bar -->
+    <div class="mb-4">
+      <label class="fw-bold mb-1">Your Progress</label>
+      <div class="progress">
+        <div id="progressBar" class="progress-bar bg-success" style="width:0%">0%</div>
+      </div>
+    </div>
+
+    <!-- Lessons -->
+    <div class="row g-4" id="lessonContainer">
+      <div class="col-md-4">
+        <div class="card p-3">
+          <h5>What is Cryptocurrency?</h5>
+          <p class="text-muted">Learn the basics of blockchain and digital currencies.</p>
+          <div class="d-flex justify-content-between align-items-center">
+            <button class="btn btn-primary start-btn" data-lesson="1">Start Lesson</button>
+            <span class="completed-status"></span>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card p-3">
+          <h5>Understanding Trading</h5>
+          <p class="text-muted">Get familiar with buying, selling, and market trends.</p>
+          <div class="d-flex justify-content-between align-items-center">
+            <button class="btn btn-primary start-btn" data-lesson="2">Start Lesson</button>
+            <span class="completed-status"></span>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-4">
+        <div class="card p-3">
+          <h5>DeFi & NFTs</h5>
+          <p class="text-muted">Explore decentralized finance and NFT ecosystems.</p>
+          <div class="d-flex justify-content-between align-items-center">
+            <button class="btn btn-primary start-btn" data-lesson="3">Start Lesson</button>
+            <span class="completed-status"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lesson Modal -->
+  <div class="modal fade" id="lessonModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content bg-dark text-white">
+        <div class="modal-header border-0">
+          <h5 class="modal-title" id="lessonTitle"></h5>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body" id="lessonContent"></div>
+        <div class="modal-footer border-0">
+          <button type="button" class="btn btn-success" id="markCompleteBtn">Mark as Complete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 🔹 AI Chatbox -->
+  <div id="aiBox">
+    <div id="aiHeader">🤖 Ask CryptoSim AI</div>
+    <div id="chatArea"></div>
+    <div class="input-group p-2">
+      <input id="userInput" type="text" class="form-control" placeholder="Ask anything about crypto…" />
+      <button id="sendBtn" class="btn btn-primary">Send</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    /* ---------- LESSONS ---------- */
+    const lessons = {
+      1:{title:"What is Cryptocurrency?",content:`<p>Cryptocurrency is digital money secured by blockchain.</p>`},
+      2:{title:"Understanding Trading",content:`<p>Trading means buying/selling assets to profit from price changes.</p>`},
+      3:{title:"DeFi & NFTs",content:`<p>DeFi enables financial services without banks; NFTs are unique digital assets.</p>`}
+    };
+    const modal = new bootstrap.Modal(document.getElementById("lessonModal"));
+    const titleEl = document.getElementById("lessonTitle");
+    const contentEl = document.getElementById("lessonContent");
+    const markBtn = document.getElementById("markCompleteBtn");
+    const startBtns = document.querySelectorAll(".start-btn");
+    const statuses = document.querySelectorAll(".completed-status");
+    const progressBar = document.getElementById("progressBar");
+    let activeLesson = null;
+
+    function updateProgress(){
+      const done = JSON.parse(localStorage.getItem("completedLessons")||"[]");
+      const percent = (done.length/Object.keys(lessons).length)*100;
+      progressBar.style.width=percent+"%";
+      progressBar.textContent=Math.round(percent)+"%";
+      statuses.forEach((s,i)=>s.innerHTML=done.includes(i+1)?'<span class="completed-badge">✅ Completed</span>':"");
+    }
+
+    startBtns.forEach(btn=>{
+      btn.onclick=()=>{
+        activeLesson=btn.dataset.lesson;
+        titleEl.textContent=lessons[activeLesson].title;
+        contentEl.innerHTML=lessons[activeLesson].content;
+        modal.show();
+      };
+    });
+
+    markBtn.onclick=()=>{
+      let done=JSON.parse(localStorage.getItem("completedLessons")||"[]");
+      if(!done.includes(Number(activeLesson))) done.push(Number(activeLesson));
+      localStorage.setItem("completedLessons",JSON.stringify(done));
+      modal.hide(); updateProgress();
+    };
+    updateProgress();
+
+    /* ---------- AI CHAT ---------- */
+    const chatArea=document.getElementById("chatArea");
+    const input=document.getElementById("userInput");
+    const sendBtn=document.getElementById("sendBtn");
+
+    function appendMsg(msg,cls){
+      const div=document.createElement("div");
+      div.className="msg "+cls;
+      div.innerHTML=msg;
+      chatArea.appendChild(div);
+      chatArea.scrollTop=chatArea.scrollHeight;
+    }
+
+    async function sendMessage(){
+      const q=input.value.trim();
+      if(!q) return;
+      appendMsg(q,"user-msg");
+      input.value="";
+      appendMsg("⌛ Thinking…","ai-msg");
+
+      try{
+        const res=await fetch("http://127.0.0.1:5000/ask",{  /* 🔹 Change URL if needed */
+          method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({query:q})
+        });
+        const data=await res.json();
+        document.querySelectorAll(".ai-msg").at(-1).innerHTML=data.reply || "Sorry, no response.";
+      }catch(e){
+        document.querySelectorAll(".ai-msg").at(-1).innerHTML="⚠️ Server not reachable.";
+      }
+    }
+
+    sendBtn.onclick=sendMessage;
+    input.addEventListener("keypress",e=>{if(e.key==="Enter")sendMessage();});
+  </script>
+</body>
+</html>

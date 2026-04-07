@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>AI Market Insights — Prediction</title>
+
+  <!-- Bootstrap + Chart.js + date adapter + financial plugin -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.3.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-chart-financial@4.0.0/dist/chartjs-chart-financial.min.js"></script>
+
+  <style>
+    body { background:#0b1220; color:#e6eef8; font-family:Inter,system-ui,sans-serif; }
+    .card { background:#0f1724; border:none; border-radius:12px; }
+    .small-muted { color:#99a0ad; }
+    #chartCanvas { height:360px !important; }
+    .pred-up { color:#16a34a; }  /* green */
+    .pred-down { color:#dc2626; }/* red */
+    .pred-neutral { color:#d97706; }/* amber */
+  </style>
+</head>
+<body class="p-4">
+  <nav class="navbar navbar-dark bg-dark mb-4">
+    <div class="container-fluid">
+      <span class="navbar-brand">💹 CryptoSim — AI Market Insights</span>
+    </div>
+  </nav>
+
+  <div class="container">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <h3 class="m-0">Live Insights + 6-hour Prediction</h3>
+
+      <div class="d-flex gap-2">
+        <select id="coinSelect" class="form-select form-select-sm">
+          <option value="bitcoin" selected>Bitcoin (BTC)</option>
+          <option value="ethereum">Ethereum (ETH)</option>
+          <option value="dogecoin">Dogecoin (DOGE)</option>
+          <option value="solana">Solana (SOL)</option>
+          <option value="ripple">XRP</option>
+          <option value="cardano">Cardano (ADA)</option>
+          <option value="litecoin">Litecoin (LTC)</option>
+        </select>
+
+        <select id="currencySelect" class="form-select form-select-sm">
+          <option value="usd" selected>USD ($)</option>
+          <option value="inr">INR (₹)</option>
+        </select>
+
+        <select id="chartType" class="form-select form-select-sm">
+          <option value="line" selected>Line</option>
+          <option value="candlestick">Candlestick</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Info -->
+    <div class="row g-3 mb-3 text-center">
+      <div class="col-md-4">
+        <div class="card p-3">
+          <div class="small-muted">Selected</div>
+          <div id="infoCoin" class="h5 fw-bold">BTC / USD</div>
+          <div id="infoPrice" class="small-muted">—</div>
+        </div>
+      </div>
+
+      <div class="col-md-4">
+        <div class="card p-3">
+          <div class="small-muted">Market Sentiment (Fear & Greed)</div>
+          <div id="sentiment" class="h5 fw-bold">Loading…</div>
+        </div>
+      </div>
+
+      <div class="col-md-4">
+        <div class="card p-3">
+          <div class="small-muted">AI 6-hour Forecast</div>
+          <div id="prediction" class="h5 fw-bold">Analyzing…</div>
+          <div id="predictionDetail" class="small-muted mt-1">—</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Chart -->
+    <div class="card p-3 mb-4">
+      <canvas id="chartCanvas"></canvas>
+    </div>
+  </div>
+
+<script>
+/* =========================
+   Config & State
+   ========================= */
+let selectedCoin = 'bitcoin';
+let selectedCurrency = 'usd';
+let chartType = 'line';
+
+// time series buffers
+const priceTimes = [];   // Date objects
+const priceValues = [];  // numeric price
+
+// forecast buffers
+let forecastPoints = []; // array of {x: Date, y: value}
+
+// Chart.js instance
+let priceChart = null;
+
+// parameters
+const SAMPLE_WINDOW = 18; // number of recent points to use for regression
+const FORECAST_HOURS = 6; // horizon to predict (6 hours)
+const FETCH_INTERVAL_MS = 10000; // 10s
+
+/* =========================
+   Utilities
+   ========================= */
+function fmtCurrency(v) {
+  if (selectedCurrency === 'usd') return '$' + Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
+  return '₹' + Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+}
+
+function now() { return new Date(); }
+
+/* =========================
+   Chart Setup
+   ========================= */
+function createChart() {
+  const ctx = document.getElementById('chartCanvas').getContext('2d');
+  if (priceChart) priceChart.destroy();
+
+  if (chartType === 'line') {
+    priceChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        datasets: [
+          {
+            label: `${selectedCoin.toUpperCase()} Price (${selectedCurrency.toUpperCase()})`,
+            data: priceTimes.map((t,i)=>({x:t, y: priceValues[i]})),
+            borderColor: '#3b82f6', tension: 0.25, pointRadius: 3, fill: false
+          },
+          {
+            label: 'Forecast',
+            data: forecastPoints.map(p=>({x:p.x, y:p.y})),
+            borderColor: '#10b981', borderDash: [6,4], tension:0.1, pointRadius:0, fill:false
+          }
+        ]
+      },
+      options: {
+        animation: { duration: 600 },
+        parsing: false,
+        normalized: true,
+        scales: {
+          x: { type:'time', time: { unit: 'minute' }, ticks:{ color:'#9aa0ad' } },
+          y: { ticks:{ color:'#9aa0ad' } }
+        },
+        plugins: { legend: { labels: { color:'#cbd5e1' } } }
+      }
+    });
+  } else {
+    // candlestick chart (financial plugin)
+    priceChart = new Chart(ctx, {
+      type: 'candlestick',
+      data: {
+        datasets: [{
+          label: `${selectedCoin.toUpperCase()} OHLC (${selectedCurrency.toUpperCase()})`,
+          data: []  // OHLC data fetched separately
+        }]
+      },
+      options: {
+        animation: { duration: 600 },
+        scales: {
+          x: { type:'time', time:{ unit:'hour' }, ticks:{ color:'#9aa0ad' } },
+          y: { ticks:{ color:'#9aa0ad' } }
+        },
+        plugins: { legend: { labels:{ color:'#cbd5e1' } } }
+      }
+    });
+  }
+}
+
+/* =========================
+   Fetching functions
+   ========================= */
+
+// Fetch simple price (current) + 24h change
+async function loadCurrentPrice() {
+  const url = `https://api.coingecko.com/api/v3/simple/price?ids=${selectedCoin}&vs_currencies=${selectedCurrency}&include_24hr_change=true`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('CoinGecko price fetch failed');
+  const json = await res.json();
+  return json[selectedCoin];
+}
+
+// Fetch OHLC for candlestick (days=1)
+async function loadOHLC() {
+  const url = `https://api.coingecko.com/api/v3/coins/${selectedCoin}/ohlc?vs_currency=${selectedCurrency}&days=1`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('CoinGecko OHLC fetch failed');
+  const arr = await res.json(); // array of [time, o, h, l, c]
+  // map
+  return arr.map(item => ({ x: item[0], o: item[1], h: item[2], l: item[3], c: item[4] }));
+}
+
+// Fetch Fear & Greed Index
+async function loadSentiment() {
+  try {
+    const res = await fetch('https://api.alternative.me/fng/?limit=1');
+    const j = await res.json();
+    return j.data && j.data[0] ? j.data[0].value_classification : 'Neutral';
+  } catch (e) {
+    return 'Neutral';
+  }
+}
+
+/* =========================
+   Prediction: linear regression
+   - Use last N samples (time in ms, price)
+   - Fit slope m and intercept b: price = m * t + b
+   - Forecast price at t_future = now + FORECAST_HOURS*3600*1000
+   - Create small forecast series (e.g., 12 points) to plot dashed line
+   ========================= */
+function linearRegressionForecast() {
+  forecastPoints = [];
+  const n = Math.min(SAMPLE_WINDOW, priceValues.length);
+  if (n < 4) return null; // not enough data
+
+  // take last n points
+  const xs = [], ys = [];
+  const offset = priceTimes.length - n;
+  for (let i=0;i<n;i++){
+    xs.push(priceTimes[offset + i].getTime());
+    ys.push(priceValues[offset + i]);
+  }
+
+  // compute linear regression (least squares)
+  const meanX = xs.reduce((a,b)=>a+b,0)/n;
+  const meanY = ys.reduce((a,b)=>a+b,0)/n;
+  let num=0, den=0;
+  for (let i=0;i<n;i++){
+    num += (xs[i]-meanX)*(ys[i]-meanY);
+    den += (xs[i]-meanX)*(xs[i]-meanX);
+  }
+  if (den === 0) return null;
+  const m = num/den; // slope (price per ms)
+  const b = meanY - m*meanX;
+
+  // future timestamps: create k points between now and now+FORECAST_HOURS
+  const k = 12;
+  const nowMs = Date.now();
+  const horizonMs = FORECAST_HOURS * 3600 * 1000;
+  for (let i=1;i<=k;i++){
+    const t = new Date(nowMs + (horizonMs * i / k));
+    const pred = m * t.getTime() + b;
+    forecastPoints.push({ x: t, y: pred });
+  }
+
+  // predicted final price
+  const finalT = new Date(nowMs + horizonMs);
+  const predictedPrice = m * finalT.getTime() + b;
+  // percent change from latest known price
+  const latestPrice = priceValues[priceValues.length-1];
+  const pct = ((predictedPrice - latestPrice) / latestPrice) * 100;
+
+  return { predictedPrice, pct };
+}
+
+/* =========================
+   UI update + main loop
+   ========================= */
+async function refreshAll() {
+  try {
+    // current price
+    const current = await loadCurrentPrice();
+    const price = current[selectedCurrency];
+    const change = current[`${selectedCurrency}_24h_change`];
+
+    // push to series (time-series)
+    priceTimes.push(new Date());
+    priceValues.push(price);
+    if (priceTimes.length > 120) { priceTimes.shift(); priceValues.shift(); } // keep reasonable length
+
+    // update info
+    document.getElementById('infoCoin').innerText = `${selectedCoin.toUpperCase()} / ${selectedCurrency.toUpperCase()}`;
+    document.getElementById('infoPrice').innerText = `${fmtCurrency(price)}  —  24h: ${change.toFixed(2)}%`;
+
+    // sentiment
+    const sent = await loadSentiment();
+    document.getElementById('sentiment').innerText = sent;
+
+    // compute forecast
+    const forecastResult = linearRegressionForecast();
+    if (forecastResult) {
+      const pct = forecastResult.pct;
+      const predicted = forecastResult.predictedPrice;
+      // update prediction UI
+      const predEl = document.getElementById('prediction');
+      const detEl = document.getElementById('predictionDetail');
+      const absPct = Math.abs(pct);
+      let label = 'Hold';
+      let cls = 'pred-neutral';
+      if (pct > 1.5) { label = 'Buy'; cls = 'pred-up'; }
+      else if (pct < -1.5) { label = 'Sell'; cls = 'pred-down'; }
+
+      predEl.innerHTML = `<span class="${cls}">${label} — ${pct>=0?'+':''}${pct.toFixed(2)}% (in ${FORECAST_HOURS}h)</span>`;
+      detEl.innerText = `Predicted: ${fmtCurrency(predicted)} · Current: ${fmtCurrency(price)}`;
+
+      // prepare forecastPoints already created in function
+    } else {
+      document.getElementById('prediction').innerText = 'Insufficient data for prediction';
+      document.getElementById('predictionDetail').innerText = '';
+      forecastPoints = [];
+    }
+
+    // chart update depending on chartType
+    if (chartType === 'line') {
+      // update dataset 0 (historic) and dataset 1 (forecast)
+      if (!priceChart) createChart();
+      priceChart.data.datasets[0].data = priceTimes.map((t,i)=>({x:t,y:priceValues[i]}));
+      priceChart.data.datasets[1].data = forecastPoints.map(p=>({x:p.x, y:p.y}));
+      priceChart.update();
+    } else {
+      // candlestick: fetch OHLC and display
+      try {
+        const ohlc = await loadOHLC(); // array of {x,o,h,l,c}
+        if (!priceChart) createChart();
+        priceChart.data.datasets[0].data = ohlc.map(d => ({ x: new Date(d.x), o: d.o, h: d.h, l: d.l, c: d.c }));
+        priceChart.update();
+      } catch (e) {
+        console.warn('OHLC failed, fallback to line chart data for display');
+      }
+    }
+
+  } catch (err) {
+    console.error('refreshAll error', err);
+  }
+}
+
+/* =========================
+   UI hooks
+   ========================= */
+document.getElementById('coinSelect').addEventListener('change', async (e) => {
+  selectedCoin = e.target.value;
+  // reset buffers
+  priceTimes.length = 0; priceValues.length = 0; forecastPoints = [];
+  createChart();
+  await refreshAll();
+});
+
+document.getElementById('currencySelect').addEventListener('change', async (e) => {
+  selectedCurrency = e.target.value;
+  // no need to clear history, but chart y-axis label changes implicitly
+  createChart();
+  await refreshAll();
+});
+
+document.getElementById('chartType').addEventListener('change', async (e) => {
+  chartType = e.target.value;
+  createChart();
+  await refreshAll();
+});
+
+/* =========================
+   Init
+   ========================= */
+(async function init(){
+  createChart();
+  // seed with an immediate fetch and a few quick samples (to make regression meaningful)
+  await refreshAll();
+  // fetch a few quick points spaced slightly (optional): we will rely on normal interval anyway
+
+  // schedule continuous updates
+  setInterval(refreshAll, FETCH_INTERVAL_MS);
+})();
+
+</script>
+</body>
+</html>
